@@ -11,3 +11,19 @@ Android app that downloads Twitter/X gifs
 </a>
 
 </div>
+
+## Build
+
+Needs the Android SDK (platform 34, build-tools 34.0.0) and a JDK. On Windows:
+
+```
+.\build.ps1
+```
+
+The APK lands in `dist\gifshare.apk`. It's plain Java, no Gradle.
+
+## Edit
+
+- `src/` is all the code. `GifService` does the work, `LinkResolver` finds the media, `GifConvert` decodes, `GifEncoder` writes the GIF.
+- `AdvancedActivity` is the options sheet. `Options` holds the settings.
+- `AndroidManifest.xml` and `res/` are the manifest and icons.
