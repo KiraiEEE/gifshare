@@ -105,10 +105,16 @@ public class GifService extends Service {
             });
 
             android.util.Log.w("gifshare", "resolved " + mi + " file=" + src.length());
+            if (o.video) {
+                String ext = extOf(mi.url);
+                notifyWork("Saving…", -1);
+                notifyDone(saveToDownloads(src, ext, mimeOf(ext)));
+                return;
+            }
             tmp = new File(getCacheDir(), "out_" + System.currentTimeMillis() + ".gif");
             GifConvert.Result r = GifConvert.convert(src, tmp, o, this::onPhase);
 
-            Saved s = saveToDownloads(tmp);
+            Saved s = saveToDownloads(tmp, "gif", "image/gif");
             s.width = r.width; s.height = r.height; s.frames = r.frames;
             s.durationMs = r.durationMs; s.attempts = r.attempts;
             notifyDone(s);
@@ -139,19 +145,46 @@ public class GifService extends Service {
         long size;
         int width, height, frames;
         long durationMs;
+        String mime;
         int attempts;
     }
 
-    private Saved saveToDownloads(File gif) throws IOException {
-        String name = "gifshare_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".gif";
+    private static String extOf(String url) {
+        String p = url;
+        int q = p.indexOf('?');
+        if (q >= 0) p = p.substring(0, q);
+        int d = p.lastIndexOf('.');
+        String e = d >= 0 ? p.substring(d + 1).toLowerCase(Locale.US) : "";
+        switch (e) {
+            case "mp4": case "webm": case "jpg": case "jpeg": case "png": case "webp": case "gif":
+                return e;
+            default:
+                return "mp4";
+        }
+    }
+
+    private static String mimeOf(String ext) {
+        switch (ext) {
+            case "webm": return "video/webm";
+            case "jpg": case "jpeg": return "image/jpeg";
+            case "png": return "image/png";
+            case "webp": return "image/webp";
+            case "gif": return "image/gif";
+            default: return "video/mp4";
+        }
+    }
+
+    private Saved saveToDownloads(File gif, String ext, String mime) throws IOException {
+        String name = "gifshare_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + "." + ext;
         Saved s = new Saved();
+        s.mime = mime;
         s.name = name;
         s.size = gif.length();
 
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/gif");
+            cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
             cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Gifshare");
             cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
             ContentResolver cr = getContentResolver();
@@ -177,7 +210,7 @@ public class GifService extends Service {
             // expose via MediaStore so other apps can read it
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.MediaColumns.DATA, f.getAbsolutePath());
-            cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/gif");
+            cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
             try {
                 Uri u = getContentResolver().insert(MediaStore.Files.getContentUri("external"), cv);
                 s.uri = u;
@@ -256,7 +289,7 @@ public class GifService extends Service {
         if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(20000);
         if (s.uri != null) {
             Intent v = new Intent(Intent.ACTION_VIEW);
-            v.setDataAndType(s.uri, "image/gif");
+            v.setDataAndType(s.uri, s.mime);
             v.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             int fl = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
             b.setContentIntent(PendingIntent.getActivity(this, 0, v, fl));

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kiraieee.gifsave"
-    android:versionCode="3"
-    android:versionName="1.2">
+    android:versionCode="4"
+    android:versionName="1.3">
 
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -26,11 +26,6 @@
         android:exported="true"
         android:theme="@android:style/Theme.Translucent.NoTitleBar"
         android:excludeFromRecents="true">
-      <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
-      <intent-filter>
-        <action android:name="android.intent.action.MAIN" />
-        <category android:name="android.intent.category.LAUNCHER" />
-      </intent-filter>
       <intent-filter android:label="Gifshare" android:icon="@drawable/ic_share_normal">
         <action android:name="android.intent.action.SEND" />
         <category android:name="android.intent.category.DEFAULT" />
@@ -52,11 +47,11 @@
     <activity
         android:name=".AdvancedActivity"
         android:exported="true"
-        android:label="Gifshare Advanced"
+        android:label="Advanced"
         android:icon="@drawable/ic_share_adv"
         android:theme="@android:style/Theme.Translucent.NoTitleBar"
         android:excludeFromRecents="true">
-      <intent-filter android:label="Gifshare Advanced" android:icon="@drawable/ic_share_adv">
+      <intent-filter android:label="Advanced" android:icon="@drawable/ic_share_adv">
         <action android:name="android.intent.action.SEND" />
         <category android:name="android.intent.category.DEFAULT" />
         <data android:mimeType="text/plain" />

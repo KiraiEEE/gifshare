@@ -1,16 +1,16 @@
 package com.kiraieee.gifsave;
 
 import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -24,7 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Advanced share target: a minimal Material 3 dialog with conversion options.
+ * Advanced share target: a small bottom sheet with conversion options.
  * Last used options are remembered.
  */
 public class AdvancedActivity extends Activity {
@@ -33,190 +33,256 @@ public class AdvancedActivity extends Activity {
     private static final String KEY = "opts";
     private static final int RC_PERMS = 102;
 
-    // M3 baseline palette
-    private boolean night;
-    private int primary, onPrimary, surface, onSurface, onSurfaceVar,
-            secContainer, onSecContainer, outline, ripple, scrim;
-
-    private ChipRow rowRes, rowFps, rowLen, rowSize, rowDither;
+    private int bg, fg, dim, track, accent, onAccent;
+    private final List<View> gifOnly = new ArrayList<>();
+    private TextView saveBtn;
+    private Seg segFormat, segRes, segFps, segLen, segSize, segDither;
+    private TextView summary;
+    private LinearLayout sheet;
+    private View scrim;
     private String link;
     private Runnable pending;
+    private boolean closing;
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         if (night) {
-            primary = 0xFFD0BCFF; onPrimary = 0xFF381E72;
-            surface = 0xFF36343B; onSurface = 0xFFE6E0E9; onSurfaceVar = 0xFFCAC4D0;
-            secContainer = 0xFF4A4458; onSecContainer = 0xFFE8DEF8;
-            outline = 0xFF938F99; ripple = 0x33FFFFFF;
+            bg = 0xFF1C1C1E; fg = 0xFFFFFFFF; dim = 0xFF9A9AA0; track = 0xFF2C2C2E;
+            accent = 0xFFFFFFFF; onAccent = 0xFF000000;
         } else {
-            primary = 0xFF6750A4; onPrimary = 0xFFFFFFFF;
-            surface = 0xFFECE6F0; onSurface = 0xFF1D1B20; onSurfaceVar = 0xFF49454F;
-            secContainer = 0xFFE8DEF8; onSecContainer = 0xFF1D1B20;
-            outline = 0xFF79747E; ripple = 0x1F000000;
+            bg = 0xFFFFFFFF; fg = 0xFF000000; dim = 0xFF6E6E73; track = 0xFFF0F0F2;
+            accent = 0xFF000000; onAccent = 0xFFFFFFFF;
         }
-        scrim = 0x52000000;
-
         String text = getIntent() != null ? getIntent().getStringExtra(Intent.EXTRA_TEXT) : null;
         link = LinkResolver.extractLink(text);
         if (link == null) {
-            toast("No link found in shared text");
+            Toast.makeText(getApplicationContext(), "No link found in shared text", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
-        buildUi();
+        build();
     }
 
-    private void buildUi() {
+    private void build() {
         FrameLayout root = new FrameLayout(this);
-        View scrimView = new View(this);
-        scrimView.setBackgroundColor(scrim);
-        scrimView.setOnClickListener(v -> finish());
-        root.addView(scrimView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // dialog card
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(dp(28), surface, 0, 0));
-        int pad = dp(24);
-        card.setPadding(pad, pad, pad, pad);
+        scrim = new View(this);
+        scrim.setBackgroundColor(0x66000000);
+        scrim.setOnClickListener(v -> dismiss());
+        root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 
-        float screenW = getResources().getDisplayMetrics().widthPixels;
-        int width = (int) Math.min(screenW - dp(48), dp(560));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                width, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        lp.leftMargin = lp.rightMargin = dp(24);
-        root.addView(card, lp);
+        sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable sbg = new GradientDrawable();
+        sbg.setColor(bg);
+        float r = dp(28);
+        sbg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        sheet.setBackground(sbg);
+        sheet.setClickable(true); // don't pass taps to the scrim
+        final int side = dp(20);
+        sheet.setPadding(side, dp(10), side, dp(20));
 
-        // title
-        TextView title = new TextView(this);
-        title.setText("Save as GIF");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
-        title.setTextColor(onSurface);
-        card.addView(title);
-        TextView sub = new TextView(this);
-        sub.setText(link.replaceFirst("^https?://(www\\.)?", ""));
-        sub.setSingleLine(true);
-        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        sub.setTextColor(onSurfaceVar);
-        sub.setPadding(0, dp(4), 0, 0);
-        card.addView(sub);
-        spacer(card, dp(16));
+        int max = dp(560);
+        int w = Math.min(getResources().getDisplayMetrics().widthPixels, max);
+        root.addView(sheet, new FrameLayout.LayoutParams(w, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
 
-        Options o = loadOptions(getSharedPreferences(PREFS, MODE_PRIVATE));
+        // keep content clear of the nav bar
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            int nav = ins.getSystemWindowInsetBottom();
+            sheet.setPadding(side, dp(10), side, dp(20) + nav);
+            return ins;
+        });
 
-        rowRes = addRow(card, "Resolution",
-                new String[]{"320", "480", "640", "Max"},
-                new int[]{320, 480, 640, 0},
-                indexOf(new int[]{320, 480, 640, 0}, o.width));
-        rowFps = addRow(card, "Frame rate (fps)",
-                new String[]{"10", "15", "20", "24"},
-                new int[]{10, 15, 20, 24},
-                indexOf(new int[]{10, 15, 20, 24}, o.fps));
-        rowLen = addRow(card, "Length",
-                new String[]{"10s", "20s", "30s", "All"},
-                new int[]{10, 20, 30, 0},
-                indexOf(new int[]{10, 20, 30, 0}, o.maxDurationSec));
-        rowSize = addRow(card, "Max size (MB)",
-                new String[]{"1", "2", "5", "10"},
-                new int[]{1, 2, 5, 10},
-                indexOf(new int[]{1, 2, 5, 10}, (int) Math.max(1, o.maxBytes / (1024 * 1024))));
-        rowDither = addRow(card, "Dither",
-                new String[]{"Off", "On"},
-                new int[]{0, 1},
-                o.dither ? 1 : 0);
+        // drag handle
+        View handle = new View(this);
+        GradientDrawable hd = round(dp(2), dim);
+        hd.setAlpha(110);
+        handle.setBackground(hd);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(36), dp(4));
+        hp.gravity = Gravity.CENTER_HORIZONTAL;
+        hp.bottomMargin = dp(14);
+        sheet.addView(handle, hp);
 
-        // buttons
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setGravity(Gravity.END);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = dp(24);
-        card.addView(btns, blp);
+        TextView title = text("Save", 22, fg, true);
+        sheet.addView(title);
 
-        TextView cancel = new TextView(this);
-        cancel.setText("Cancel");
-        styleBtn(cancel, false);
-        cancel.setOnClickListener(v -> finish());
-        btns.addView(cancel, btnParams(false));
+        TextView pill = text(link.replaceFirst("^https?://(www\\.)?", ""), 13, dim, false);
+        pill.setSingleLine(true);
+        pill.setEllipsize(TextUtils.TruncateAt.END);
+        pill.setPadding(dp(12), dp(7), dp(12), dp(7));
+        pill.setBackground(round(dp(10), track));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2);
+        pl.topMargin = dp(8);
+        sheet.addView(pill, pl);
 
-        TextView save = new TextView(this);
-        save.setText("Save GIF");
-        styleBtn(save, true);
+        Options o = Options.decode(getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY, null));
+        o.video = false; // format is never remembered: always open on GIF
+        segFormat = row("Format", new String[]{"GIF", "Video"}, new int[]{0, 1}, o.video ? 1 : 0, false);
+        segRes = row("Resolution", new String[]{"320", "480", "640", "Max"},
+                new int[]{320, 480, 640, 0}, o.width, true);
+        segFps = row("Frame rate", new String[]{"10", "15", "20", "24"},
+                new int[]{10, 15, 20, 24}, o.fps, true);
+        segLen = row("Length", new String[]{"10s", "20s", "30s", "Full"},
+                new int[]{10, 20, 30, 0}, o.maxDurationSec, true);
+        segSize = row("Max size", new String[]{"1 MB", "2 MB", "5 MB", "10 MB"},
+                new int[]{1, 2, 5, 10}, (int) Math.max(1, o.maxBytes / (1024 * 1024)), true);
+        segDither = row("Dither", new String[]{"Off", "On"}, new int[]{0, 1}, o.dither ? 1 : 0, true);
+
+        summary = text("", 13, dim, false);
+        summary.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
+        sl.topMargin = dp(20);
+        sheet.addView(summary, sl);
+        updateSummary();
+
+        TextView save = text("Save GIF", 16, onAccent, true);
+        saveBtn = save;
+        save.setGravity(Gravity.CENTER);
+        save.setBackground(new RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33808080), round(dp(16), accent), null));
         save.setOnClickListener(v -> onSave());
-        btns.addView(save, btnParams(true));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(54));
+        bp.topMargin = dp(10);
+        sheet.addView(save, bp);
+        updateSummary();
 
-        // enter animation
-        root.setAlpha(0f);
-        card.setScaleX(0.94f);
-        card.setScaleY(0.94f);
-        card.setAlpha(0f);
-        root.animate().alpha(1f).setDuration(160).start();
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(180).setInterpolator(new DecelerateInterpolator(1.6f)).start();
         setContentView(root);
+
+        // slide up
+        scrim.setAlpha(0f);
+        sheet.setVisibility(View.INVISIBLE);
+        sheet.post(() -> {
+            sheet.setTranslationY(sheet.getHeight());
+            sheet.setVisibility(View.VISIBLE);
+            sheet.animate().translationY(0).setDuration(240)
+                    .setInterpolator(new DecelerateInterpolator(2f)).start();
+            scrim.animate().alpha(1f).setDuration(240).start();
+        });
     }
 
-    private LinearLayout.LayoutParams btnParams(boolean filled) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40));
-        p.leftMargin = dp(8);
-        return p;
+    private void dismiss() {
+        if (closing) return;
+        closing = true;
+        scrim.animate().alpha(0f).setDuration(160).start();
+        sheet.animate().translationY(sheet.getHeight()).setDuration(170)
+                .withEndAction(this::finish).start();
     }
 
-    private void styleBtn(TextView t, boolean filled) {
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(20), 0, dp(20), 0);
-        t.setLetterSpacing(0.04f);
-        if (filled) {
-            t.setTextColor(onPrimary);
-            t.setBackground(ripple(blend(onPrimary, 0x33FFFFFF), rounded(dp(20), primary, 0, 0)));
-        } else {
-            t.setTextColor(primary);
-            t.setBackground(ripple(blend(primary, 0x1F000000), rounded(dp(20), 0, 0, 0)));
+    @Override
+    public void onBackPressed() {
+        dismiss();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(0, 0);
+    }
+
+    private void updateSummary() {
+        boolean video = segFormat.value() == 1;
+        for (View v : gifOnly) v.setVisibility(video ? View.GONE : View.VISIBLE);
+        if (saveBtn != null) saveBtn.setText(video ? "Save video" : "Save GIF");
+        if (video) {
+            summary.setText("Original file, no conversion");
+            return;
+        }
+        String res = segRes.value() == 0 ? "Original size" : segRes.value() + " px";
+        String len = segLen.value() == 0 ? "full length" : "up to " + segLen.value() + " s";
+        summary.setText(res + "  ·  " + segFps.value() + " fps  ·  " + len
+                + "  ·  ≤ " + segSize.value() + " MB");
+    }
+
+    // ------------------------------------------------------------------
+    // segmented control
+    // ------------------------------------------------------------------
+
+    private final class Seg {
+        final int[] values;
+        final List<TextView> cells = new ArrayList<>();
+        int sel;
+
+        Seg(int[] values, int sel) {
+            this.values = values;
+            this.sel = sel;
+        }
+
+        int value() {
+            return values[sel];
+        }
+
+        void paint() {
+            for (int i = 0; i < cells.size(); i++) {
+                TextView c = cells.get(i);
+                boolean on = i == sel;
+                c.setTextColor(on ? onAccent : fg);
+                c.setBackground(on ? round(dp(9), accent) : null);
+            }
         }
     }
 
-    private ChipRow addRow(LinearLayout card, String label, String[] labels, int[] values, int sel) {
-        ChipRow row = new ChipRow(label, labels, values, sel);
-        LinearLayout ll = row.build();
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        p.topMargin = dp(16);
-        card.addView(ll, p);
-        return row;
+    private Seg row(String label, String[] labels, int[] values, int current, boolean isGifOnly) {
+        int sel = values.length > 1 ? values.length / 2 : 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) sel = i;
+        final Seg seg = new Seg(values, sel);
+
+        TextView lt = text(label, 13, dim, false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.topMargin = dp(18);
+        lp.bottomMargin = dp(7);
+        sheet.addView(lt, lp);
+        if (isGifOnly) gifOnly.add(lt);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setBackground(round(dp(12), track));
+        box.setPadding(dp(3), dp(3), dp(3), dp(3));
+        sheet.addView(box, new LinearLayout.LayoutParams(-1, dp(42)));
+        if (isGifOnly) gifOnly.add(box);
+
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            TextView c = text(labels[i], 14, fg, true);
+            c.setGravity(Gravity.CENTER);
+            c.setOnClickListener(v -> {
+                seg.sel = idx;
+                seg.paint();
+                updateSummary();
+            });
+            box.addView(c, new LinearLayout.LayoutParams(0, -1, 1f));
+            seg.cells.add(c);
+        }
+        seg.paint();
+        return seg;
     }
 
-    private void spacer(LinearLayout card, int h) {
-        View v = new View(this);
-        card.addView(v, new LinearLayout.LayoutParams(1, h));
-    }
+    // ------------------------------------------------------------------
+    // save
+    // ------------------------------------------------------------------
 
     private void onSave() {
         Options o = new Options();
-        o.width = rowRes.value();
-        o.fps = rowFps.value();
-        o.maxDurationSec = rowLen.value();
-        o.maxBytes = rowSize.value() * 1024L * 1024L;
-        o.dither = rowDither.value() != 0;
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY, o.encode()).apply();
+        o.width = segRes.value();
+        o.fps = segFps.value();
+        o.maxDurationSec = segLen.value();
+        o.maxBytes = segSize.value() * 1024L * 1024L;
+        o.dither = segDither.value() != 0;
+        o.video = segFormat.value() == 1;
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        p.edit().putString(KEY, o.encode()).apply();
 
         List<String> need = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        != PackageManager.PERMISSION_GRANTED) {
             need.add("android.permission.POST_NOTIFICATIONS");
         }
         if (Build.VERSION.SDK_INT < 29
                 && checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE")
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        != PackageManager.PERMISSION_GRANTED) {
             need.add("android.permission.WRITE_EXTERNAL_STORAGE");
         }
         if (need.isEmpty()) {
@@ -238,131 +304,30 @@ public class AdvancedActivity extends Activity {
 
     private void launch(Options o) {
         GifService.start(this, link, o);
-        finish();
-    }
-
-    private static Options loadOptions(SharedPreferences prefs) {
-        return Options.decode(prefs.getString(KEY, null));
+        dismiss();
     }
 
     // ------------------------------------------------------------------
-    // chip row widget (Material filter chips)
+    // helpers
     // ------------------------------------------------------------------
 
-    private final class ChipRow {
-        final String label;
-        final String[] labels;
-        final int[] values;
-        int sel;
-        final List<TextView> chips = new ArrayList<>();
-
-        ChipRow(String label, String[] labels, int[] values, int sel) {
-            this.label = label;
-            this.labels = labels;
-            this.values = values;
-            this.sel = Math.max(0, Math.min(sel, values.length - 1));
-        }
-
-        int value() {
-            return values[sel];
-        }
-
-        LinearLayout build() {
-            LinearLayout col = new LinearLayout(AdvancedActivity.this);
-            col.setOrientation(LinearLayout.VERTICAL);
-
-            TextView lt = new TextView(AdvancedActivity.this);
-            lt.setText(label);
-            lt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            lt.setTextColor(onSurfaceVar);
-            col.addView(lt);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(8);
-            lt.setLayoutParams(lp);
-
-            LinearLayout row = new LinearLayout(AdvancedActivity.this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            col.addView(row, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-            for (int i = 0; i < labels.length; i++) {
-                final int idx = i;
-                TextView c = new TextView(AdvancedActivity.this);
-                c.setText(labels[i]);
-                c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-                c.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-                c.setGravity(Gravity.CENTER);
-                c.setPadding(dp(8), 0, dp(8), 0);
-                c.setMinHeight(dp(32));
-                c.setBackground(chipBg());
-                c.setTextColor(new android.content.res.ColorStateList(
-                        new int[][]{{android.R.attr.state_selected}, {}},
-                        new int[]{onPrimary, onSurface}));
-                c.setSelected(i == sel);
-                c.setOnClickListener(v -> {
-                    sel = idx;
-                    for (TextView other : chips) other.setSelected(false);
-                    c.setSelected(true);
-                });
-                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
-                        0, dp(32), 1f);
-                cp.rightMargin = dp(6);
-                row.addView(c, cp);
-                chips.add(c);
-            }
-            return col;
-        }
+    private TextView text(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
     }
 
-    private static int indexOf(int[] arr, int v) {
-        for (int i = 0; i < arr.length; i++) if (arr[i] == v) return i;
-        return arr.length > 1 ? arr.length / 2 : 0;
-    }
-
-    // ------------------------------------------------------------------
-    // drawables / helpers
-    // ------------------------------------------------------------------
-
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
-    }
-
-    private GradientDrawable rounded(int radius, int fill, int strokeColor, int strokeW) {
+    private GradientDrawable round(int radius, int fill) {
         GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.RECTANGLE);
         d.setCornerRadius(radius);
-        if (fill != 0) d.setColor(fill);
-        if (strokeW > 0) {
-            d.setStroke(strokeW, strokeColor);
-        }
+        d.setColor(fill);
         return d;
     }
 
-    private RippleDrawable ripple(int color, GradientDrawable content) {
-        return new RippleDrawable(android.content.res.ColorStateList.valueOf(color), content, null);
-    }
-
-    /** Filter-chip background: outlined when unselected, filled when selected. */
-    private android.graphics.drawable.Drawable chipBg() {
-        GradientDrawable sel = rounded(dp(18), primary, primary, 1);
-        GradientDrawable unsel = rounded(dp(18), 0, outline, dp(1));
-        StateListDrawable sld = new StateListDrawable();
-        sld.addState(new int[]{android.R.attr.state_selected}, sel);
-        sld.addState(new int[]{}, unsel);
-        return new RippleDrawable(android.content.res.ColorStateList.valueOf(ripple), sld, null);
-    }
-
-    private static int blend(int color, int layer) {
-        int sr = (layer >> 16) & 0xFF, sg = (layer >> 8) & 0xFF, sb = layer & 0xFF, sa = (layer >>> 24) & 0xFF;
-        int dr = (color >> 16) & 0xFF, dg = (color >> 8) & 0xFF, db = color & 0xFF;
-        int r = (sr * sa + dr * (255 - sa)) / 255;
-        int g = (sg * sa + dg * (255 - sa)) / 255;
-        int b = (sb * sa + db * (255 - sa)) / 255;
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
-    }
-
-    private void toast(String s) {
-        Toast.makeText(getApplicationContext(), s, Toast.LENGTH_SHORT).show();
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 }

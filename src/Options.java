@@ -12,6 +12,8 @@ public final class Options {
     public long maxBytes = 5L * 1024 * 1024;
     /** Clip length cap in seconds; 0 = unlimited. */
     public int maxDurationSec = 30;
+    /** Save the original video file as-is instead of converting to a GIF. */
+    public boolean video = false;
 
     /** Defaults used by the plain (no-dialog) share target. */
     public static Options auto() {
@@ -20,7 +22,7 @@ public final class Options {
 
     public String encode() {
         return "w=" + width + ";f=" + fps + ";c=" + colors + ";d=" + (dither ? 1 : 0)
-                + ";b=" + (maxBytes / 1024) + ";s=" + maxDurationSec;
+                + ";b=" + (maxBytes / 1024) + ";s=" + maxDurationSec + ";v=" + (video ? 1 : 0);
     }
 
     public static Options decode(String s) {
@@ -41,6 +43,7 @@ public final class Options {
                     case "d": o.dither = !v.equals("0"); break;
                     case "b": o.maxBytes = Long.parseLong(v) * 1024L; break;
                     case "s": o.maxDurationSec = Integer.parseInt(v); break;
+                    case "v": o.video = v.equals("1"); break;
                     default: break;
                 }
             } catch (NumberFormatException ignored) {
