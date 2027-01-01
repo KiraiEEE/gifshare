@@ -1,0 +1,6 @@
+build/
+test/
+out.gif
+debug.keystore
+dist/*.idsig
+build.sh

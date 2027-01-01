@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_normal">Gifshare</string>
+    <string name="share_adv">Gifshare Advanced</string>
+</resources>

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.kiraieee.gifsave"
+    android:versionCode="2"
+    android:versionName="1.1">
+
+  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission
+      android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+      android:maxSdkVersion="28" />
+
+  <application
+      android:label="Gifshare"
+      android:icon="@mipmap/ic_launcher"
+      android:allowBackup="false"
+      android:supportsRtl="true">
+
+    <!-- plain share target: no UI, converts in background, result in notifications -->
+    <activity
+        android:name=".GifsaveActivity"
+        android:exported="true"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:excludeFromRecents="true">
+      <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+      <intent-filter android:label="Gifshare" android:icon="@drawable/ic_share_normal">
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/plain" />
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:scheme="https" android:host="x.com" />
+        <data android:scheme="https" android:host="www.x.com" />
+        <data android:scheme="https" android:host="twitter.com" />
+        <data android:scheme="https" android:host="www.twitter.com" />
+        <data android:scheme="http" android:host="x.com" />
+        <data android:scheme="http" android:host="twitter.com" />
+      </intent-filter>
+    </activity>
+
+    <!-- advanced share target: material options dialog, remembers last settings -->
+    <activity
+        android:name=".AdvancedActivity"
+        android:exported="true"
+        android:label="Gifshare Advanced"
+        android:icon="@drawable/ic_share_adv"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:excludeFromRecents="true">
+      <intent-filter android:label="Gifshare Advanced" android:icon="@drawable/ic_share_adv">
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/plain" />
+      </intent-filter>
+    </activity>
+
+    <service
+        android:name=".GifService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync" />
+  </application>
+</manifest>

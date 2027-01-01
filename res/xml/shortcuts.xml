@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="gifshare_normal"
+        android:enabled="true"
+        android:icon="@drawable/ic_share_normal"
+        android:shortcutShortLabel="@string/share_normal"
+        android:shortcutLongLabel="@string/share_normal">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.kiraieee.gifsave"
+            android:targetClass="com.kiraieee.gifsave.GifsaveActivity" />
+        <categories android:name="com.kiraieee.gifsave.SHARE_NORMAL" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="gifshare_adv"
+        android:enabled="true"
+        android:icon="@drawable/ic_share_adv"
+        android:shortcutShortLabel="@string/share_adv"
+        android:shortcutLongLabel="@string/share_adv">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.kiraieee.gifsave"
+            android:targetClass="com.kiraieee.gifsave.AdvancedActivity" />
+        <categories android:name="com.kiraieee.gifsave.SHARE_ADV" />
+    </shortcut>
+    <share-target android:targetClass="com.kiraieee.gifsave.GifsaveActivity">
+        <data android:mimeType="text/plain" />
+        <category android:name="com.kiraieee.gifsave.SHARE_NORMAL" />
+    </share-target>
+    <share-target android:targetClass="com.kiraieee.gifsave.AdvancedActivity">
+        <data android:mimeType="text/plain" />
+        <category android:name="com.kiraieee.gifsave.SHARE_ADV" />
+    </share-target>
+</shortcuts>
