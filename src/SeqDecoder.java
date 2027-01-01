@@ -24,6 +24,9 @@ final class SeqDecoder {
     private final MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
     private boolean inEos, outEos;
     final int rotation;
+    long lastPtsUs;
+    /** Smaller side we need in the output; lets us subsample big frames cheaply. */
+    int targetMin;
 
     private SeqDecoder(MediaExtractor ex, FragMp4 frag, MediaCodec codec, int rotation) {
         this.ex = ex;
@@ -120,7 +123,11 @@ final class SeqDecoder {
 
     /** First decoded frame with pts >= tMs, or null at end of stream. */
     Bitmap frameAt(long tMs) {
-        long tUs = tMs * 1000L;
+        return frameAtUs(tMs * 1000L);
+    }
+
+    /** Same, in microseconds. Earlier frames are decoded but never converted (cheap). */
+    Bitmap frameAtUs(long tUs) {
         int idle = 0;
         while (!outEos) {
             if (!inEos) {
@@ -147,10 +154,11 @@ final class SeqDecoder {
                 if (bi.size > 0 && bi.presentationTimeUs >= tUs) {
                     Image img = codec.getOutputImage(oi);
                     if (img != null) {
-                        res = toBitmap(img);
+                        res = toBitmap(img, targetMin);
                         img.close();
                     }
                 }
+                if (res != null) lastPtsUs = bi.presentationTimeUs;
                 codec.releaseOutputBuffer(oi, false);
                 if (eos) outEos = true;
                 if (res != null) return res;
@@ -168,9 +176,11 @@ final class SeqDecoder {
         try { if (ex != null) ex.release(); } catch (Throwable ignored) { }
     }
 
-    private static Bitmap toBitmap(Image img) {
+    private static Bitmap toBitmap(Image img, int targetMin) {
         Rect c = img.getCropRect();
-        int w = c.width(), h = c.height();
+        int fullW = c.width(), fullH = c.height();
+        int step = targetMin > 0 ? Math.max(1, Math.min(fullW, fullH) / targetMin) : 1;
+        int w = fullW / step, h = fullH / step;
         Image.Plane[] p = img.getPlanes();
         ByteBuffer yb = p[0].getBuffer(), ub = p[1].getBuffer(), vb = p[2].getBuffer();
         int ys = p[0].getRowStride();
@@ -178,9 +188,9 @@ final class SeqDecoder {
         int vs = p[2].getRowStride(), vp = p[2].getPixelStride();
         int[] out = new int[w * h];
         for (int y = 0; y < h; y++) {
-            int sy = y + c.top;
+            int sy = y * step + c.top;
             for (int x = 0; x < w; x++) {
-                int sx = x + c.left;
+                int sx = x * step + c.left;
                 int Y = (yb.get(sy * ys + sx) & 0xFF) - 16;
                 int U = (ub.get((sy >> 1) * us + (sx >> 1) * up) & 0xFF) - 128;
                 int V = (vb.get((sy >> 1) * vs + (sx >> 1) * vp) & 0xFF) - 128;

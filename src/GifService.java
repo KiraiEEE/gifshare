@@ -32,7 +32,7 @@ import java.util.Locale;
 public class GifService extends Service {
 
     private static final String CH_WORK = "gifshare_progress";
-    private static final String CH_RESULT = "gifshare_results";
+    private static final String CH_RESULT = "gifshare_done";
     private static final int ID_WORK = 1;
     private static final int ID_RESULT = 2;
 
@@ -212,9 +212,13 @@ public class GifService extends Service {
             c.setShowBadge(false);
             nm.createNotificationChannel(c);
         }
+        nm.deleteNotificationChannel("gifshare_results"); // old, noisy one
         if (nm.getNotificationChannel(CH_RESULT) == null) {
-            nm.createNotificationChannel(new NotificationChannel(CH_RESULT, "Saved GIFs",
-                    NotificationManager.IMPORTANCE_DEFAULT));
+            // LOW = status bar icon only: no sound, no vibration, no pop-up
+            NotificationChannel c = new NotificationChannel(CH_RESULT, "Saved GIFs",
+                    NotificationManager.IMPORTANCE_LOW);
+            c.setShowBadge(false);
+            nm.createNotificationChannel(c);
         }
     }
 
@@ -247,8 +251,9 @@ public class GifService extends Service {
         if (s.attempts > 1) info += " · auto-shrunk";
 
         Notification.Builder b = builder(CH_RESULT, "Saved " + s.name, info,
-                android.R.drawable.stat_sys_download_done);
+                getResources().getIdentifier("ic_done", "drawable", getPackageName()));
         b.setAutoCancel(true);
+        if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(20000);
         if (s.uri != null) {
             Intent v = new Intent(Intent.ACTION_VIEW);
             v.setDataAndType(s.uri, "image/gif");

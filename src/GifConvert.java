@@ -94,18 +94,21 @@ public final class GifConvert {
         }
 
         // first frame tells real (possibly rotated) dimensions
-        Bitmap first = r.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST);
-        if (first == null) first = r.getFrameAtTime(0);
-        SeqDecoder sd = null;
+        // Prefer the sequential MediaCodec decoder (fast, exact timestamps);
+        // fall back to per-frame seeking if it can't handle the file.
+        SeqDecoder sd = SeqDecoder.open(src);
+        Bitmap first = null;
+        if (sd != null) {
+            first = sd.frameAt(0);
+            int srot = sd.rotation;
+            sd.close();
+            sd = first == null ? null : SeqDecoder.open(src);
+            if (sd == null) first = null;
+            else if (rot == 0) rot = ((srot % 360) + 360) % 360;
+        }
         if (first == null) {
-            // retriever can't decode this file: fall back to MediaCodec
-            sd = SeqDecoder.open(src);
-            if (sd != null) {
-                first = sd.frameAt(0);
-                sd.close();
-                sd = first == null ? null : SeqDecoder.open(src);
-                if (rot == 0) rot = ((sd != null ? sd.rotation : 0) % 360 + 360) % 360;
-            }
+            first = r.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST);
+            if (first == null) first = r.getFrameAtTime(0);
         }
         if (first == null) throw new IOException("cannot decode video");
         int sw = first.getWidth(), sh = first.getHeight();
@@ -129,45 +132,43 @@ public final class GifConvert {
         boolean ok = false;
         try {
             int[] pix = new int[tw * th];
+            if (sd != null) {
+                // Native decode: keep every source frame with its real timestamp
+                // (dropping only if the source is faster than the fps option), so
+                // playback speed matches the original exactly.
+                long minGapUs = (long) (1000000.0 / fps * 0.85);
+                sd.targetMin = Math.min(tw, th);
+                int[] pend = new int[tw * th];
+                long pendStart = -1, lastKeptUs = Long.MIN_VALUE;
+                long capUs = durMs * 1000L;
+                Bitmap b;
+                while ((b = sd.frameAtUs(lastKeptUs == Long.MIN_VALUE ? -1 : lastKeptUs + minGapUs)) != null) {
+                    long ptsUs = sd.lastPtsUs;
+                    if (ptsUs >= capUs) { b.recycle(); break; }
+                    if (lastKeptUs != Long.MIN_VALUE && ptsUs - lastKeptUs < minGapUs) { b.recycle(); continue; }
+                    b = prep(b, doRotate, rot, tw, th);
+                    if (pendStart >= 0) fw.add(pend, pendStart, Math.max(pendStart + 1, ptsUs / 1000L));
+                    b.getPixels(pend, 0, tw, 0, 0, tw, th);
+                    b.recycle();
+                    pendStart = ptsUs / 1000L;
+                    lastKeptUs = ptsUs;
+                    if (p != null) p.onPhase("Extracting frames", (int) Math.min(99, 100L * ptsUs / capUs));
+                }
+                if (pendStart >= 0) fw.add(pend, pendStart, Math.max(pendStart + 1, durMs));
+            } else {
             int misses = 0;
             for (int i = 0; i < n; i++) {
                 long t = (long) (i * 1000.0 / fps);
                 if (t >= durMs) break;
-                Bitmap b;
-                if (sd != null) {
-                    b = sd.frameAt(t);
-                    if (b == null) {
-                        if (i == 0) throw new IOException("cannot decode video frames");
-                        break; // end of stream
-                    }
-                } else {
-                    b = r.getFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST);
-                    if (b == null) b = r.getFrameAtTime(t * 1000);
-                }
+                Bitmap b = r.getFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST);
+                if (b == null) b = r.getFrameAtTime(t * 1000);
                 if (b == null) {
                     if (i == 0) throw new IOException("cannot decode video frames");
                     if (++misses >= 3 && (durGuessed || misses >= 8)) break;
                     continue;
                 }
                 misses = 0;
-                if (doRotate && (rot == 90 || rot == 270)) {
-                    Matrix m = new Matrix();
-                    m.postRotate(rot);
-                    Bitmap rb = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
-                    b.recycle();
-                    b = rb;
-                } else if (doRotate) {
-                    Matrix m = new Matrix();
-                    m.postRotate(180);
-                    Bitmap rb = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
-                    b.recycle();
-                    b = rb;
-                }
-                if (b.getWidth() != tw || b.getHeight() != th) {
-                    Bitmap s = Bitmap.createScaledBitmap(b, tw, th, true);
-                    if (s != b) b.recycle();
-                    b = s;
-                }
+                b = prep(b, doRotate, rot, tw, th);
                 b.getPixels(pix, 0, tw, 0, 0, tw, th);
                 long end = Math.min(durMs, t + (long) (1000.0 / fps));
                 fw.add(pix, t, Math.max(t + 1, end));
@@ -175,6 +176,7 @@ public final class GifConvert {
                 if (p != null && (i & 7) == 0) {
                     p.onPhase("Extracting frames", (int) (100L * t / durMs));
                 }
+            }
             }
             if (fw.frameCount() == 0) throw new IOException("no decodable frames");
             fw.close();
@@ -195,6 +197,23 @@ public final class GifConvert {
             new File(base.getPath() + ".pix").delete();
             new File(base.getPath() + ".meta").delete();
         }
+    }
+
+    /** Rotate (if needed) and scale a decoded frame to the target size. */
+    private static Bitmap prep(Bitmap b, boolean doRotate, int rot, int tw, int th) {
+        if (doRotate) {
+            Matrix m = new Matrix();
+            m.postRotate(rot == 180 ? 180 : rot);
+            Bitmap rb = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+            b.recycle();
+            b = rb;
+        }
+        if (b.getWidth() != tw || b.getHeight() != th) {
+            Bitmap s = Bitmap.createScaledBitmap(b, tw, th, true);
+            if (s != b) b.recycle();
+            b = s;
+        }
+        return b;
     }
 
     /** Static image -> one-frame GIF via the same pipeline. */
